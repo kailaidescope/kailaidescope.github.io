@@ -5,7 +5,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const html=fs.readFileSync(path.join(__dirname,'..','chess.html'),'utf8');
 const source=html.split('<script>')[1].split('function fmt(')[0];
-const {gen,topN,resolve}=vm.runInNewContext(source+'\n;({gen,topN,resolve})');
+const {att,gen,topN,resolve,ev,nv,cachedEv,kingSafety,mobility}=vm.runInNewContext(source+'\n;({att,gen,topN,resolve,ev,nv,cachedEv,kingSafety,mobility})');
 const at=s=>(8-Number(s[1]))*8+'abcdefgh'.indexOf(s[0]);
 const move=(a,b)=>at(a)*64+at(b);
 const board=pieces=>{const b=Array(64).fill('.').concat([1,1,1,1,-1,-1]);for(const [s,p] of Object.entries(pieces))b[at(s)]=p;return b};
@@ -18,12 +18,26 @@ test('castling cannot start in, pass through, or end in check',()=>{
   assert.equal(has(b,true,'e1','g1'),allowed,attack);
  }
 });
-test('only king moves are allowed in check, for both player and AI',()=>{
- const b=board({e1:'K',a1:'R',e8:'r',h8:'k'});
+test('either side may block or capture a checking piece, but must resolve check',()=>{
+ for(const [pieces,w,block,capture,unrelated] of [
+  [{e1:'K',a2:'R',c7:'N',e8:'r',h8:'k'},true,move('a2','e2'),move('c7','e8'),move('a2','a3')],
+  [{e8:'k',a7:'r',c2:'n',e1:'R',h1:'K'},false,move('a7','e7'),move('c2','e1'),move('a7','a6')]
+ ]){
+  const b=board(pieces),moves=gen(b,w,1),aiMoves=topN(b,w,100);
+  for(const list of [moves,aiMoves]){assert.ok(list.includes(block));assert.ok(list.includes(capture));assert.ok(!list.includes(unrelated))}
+  assert.equal(mobility(b,w,at(w?'e1':'e8'),true),moves.length);
+ }
+});
+test('en passant may capture a checking pawn',()=>{
+ const b=board({e4:'K',e5:'P',d5:'p',h8:'k'});b[68]=at('d6');
+ assert.equal(has(b,true,'e5','d6'),true);
+ assert.ok(topN(b,true,100).includes(move('e5','d6')));
+});
+test('a move that blocks only one of two checks is illegal',()=>{
+ const b=board({e1:'K',a2:'R',e8:'r',b4:'b',h8:'k'});
  const moves=gen(b,true,1);
- assert.ok(moves.length);
- assert.ok(moves.every(m=>(m>>6)===at('e1')));
- assert.ok(topN(b,true,100).every(m=>(m>>6)===at('e1')));
+ assert.ok(moves.length);assert.ok(moves.every(m=>(m>>6)===at('e1')));
+ assert.equal(has(b,true,'a2','e2'),false);
 });
 test('king safety and pins are enforced',()=>{
  const b=board({e1:'K',e2:'R',e8:'r',h8:'k'});
@@ -119,6 +133,60 @@ test('ordinary moves capture stationary pieces and moved pieces escape',()=>{
  b=board({a1:'K',h8:'k',b2:'R',b6:'r'});
  [n]=run(b,move('b2','b6'),move('b6','c6'));
  assert.equal(n[at('b6')],'R');assert.equal(n[at('c6')],'r');
+});
+test('piece-square evaluation favors an active rook for either color',()=>{
+ const advanced=board({e1:'K',h8:'k',a7:'R'}),home=board({e1:'K',h8:'k',a2:'R'});
+ assert.ok(ev(advanced,true)>ev(home,true));
+ const mirror=b=>{const n=b.slice();for(let i=0;i<64;i++){const p=b[i^56];n[i]=p==='.'?p:p===p.toUpperCase()?p.toLowerCase():p.toUpperCase()}return n};
+ assert.ok(Math.abs(ev(advanced,true)-ev(mirror(advanced),false))<1e-9);
+ assert.ok(Math.abs(ev(home,true)-ev(mirror(home),false))<1e-9);
+});
+test('evaluation favors greater legal mobility when other positional factors match',()=>{
+ const blocked=board({e1:'K',e8:'k',b1:'N',c3:'P'}),free=board({e1:'K',e8:'k',g1:'N',c3:'P'});
+ assert.ok(gen(free,true,1).length>gen(blocked,true,1).length);
+ assert.ok(ev(free,true)>ev(blocked,true));
+});
+test('king safety rewards pawn shelter and penalizes attacks',()=>{
+ const sheltered=board({g1:'K',f2:'P',g2:'P',h2:'P',a8:'k'}),exposed=board({g1:'K',f3:'P',g3:'P',h3:'P',a8:'k'});
+ assert.ok(kingSafety(sheltered,true,at('g1'),1)>kingSafety(exposed,true,at('g1'),1));
+ const checked=board({e1:'K',a8:'k',e4:'q'}),safe=board({e1:'K',a8:'k',d4:'q'});
+ assert.ok(kingSafety(checked,true,at('e1'),1)<kingSafety(safe,true,at('e1'),1));
+});
+test('material and game-ending outcomes outweigh positional scores without mutating the board',()=>{
+ const equal=board({a1:'K',h8:'k',c1:'B',f8:'b'}),ahead=board({a1:'K',h8:'k',c1:'B',f8:'b',a2:'P'}),before=ahead.slice();
+ assert.ok(ev(ahead,true)-ev(equal,true)>20);
+ assert.equal(ev(ahead,true),-ev(ahead,false));
+ assert.deepEqual(ahead,before);
+ const lost=board({a1:'K',c1:'B'}),draw=board({e1:'K',e2:'k'});
+ assert.equal(ev(lost,true),100000);assert.equal(ev(lost,false),-100000);
+ assert.equal(ev(draw,true),0);assert.equal(nv(draw,true,2),0);
+});
+test('attack detection respects board edges and sliding-piece blockers',()=>{
+ const pawns=board({a2:'P',h7:'p'});
+ assert.equal(att(pawns,at('b3'),true),1);assert.equal(att(pawns,at('h3'),true),0);
+ assert.equal(att(pawns,at('g6'),false),1);assert.equal(att(pawns,at('a6'),false),0);
+ const rook=board({a1:'R',b1:'P'});
+ assert.equal(att(rook,at('h1'),true),0);
+ rook[at('b1')]='.';assert.equal(att(rook,at('h1'),true),1);
+ const bishop=board({a8:'b',c6:'p'});
+ assert.equal(att(bishop,at('h1'),false),0);
+ bishop[at('c6')]='.';assert.equal(att(bishop,at('h1'),false),1);
+});
+test('evaluation cache preserves side, castling and en passant rights',()=>{
+ const cache=new Map(),castle=board({e1:'K',h1:'R',a8:'k'}),noCastle=castle.slice();noCastle[64]=0;
+ assert.notEqual(ev(castle,true),ev(noCastle,true));
+ for(const b of [castle,noCastle])for(const w of [true,false])assert.equal(cachedEv(b,w,cache),ev(b,w));
+ const ep=board({a1:'K',h8:'k',e5:'P',d5:'p'}),noEp=ep.slice();ep[68]=at('d6');
+ assert.notEqual(ev(ep,true),ev(noEp,true));
+ for(const b of [ep,noEp])for(const w of [true,false])assert.equal(cachedEv(b,w,cache),ev(b,w));
+ const size=cache.size;assert.equal(cachedEv(ep,true,cache),ev(ep,true));assert.equal(cache.size,size);
+});
+test('search cache preserves scores across positions, sides and foresight',()=>{
+ const b=board({e1:'K',h1:'R',a8:'k',b7:'p'}),noCastle=b.slice(),cache=new Map();noCastle[64]=0;
+ for(const position of [b,noCastle])for(const w of [true,false])for(const depth of [1,2])
+  assert.equal(nv(position,w,depth,cache),nv(position,w,depth));
+ const size=cache.size,value=nv(b,true,2,cache);
+ assert.equal(value,nv(b,true,2));assert.equal(cache.size,size);
 });
 
 function gameUI(){

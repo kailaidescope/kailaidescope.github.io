@@ -63,19 +63,30 @@ details.card{font-size:13px;color:#c3c2c1}summary{cursor:pointer;font-weight:700
 <div class="card"><h3>Moves</h3><div id="log"></div></div>
 <details class="card"><summary>Rules &amp; AI</summary>
 <p><b>Core logic</b></p>
-<p>• Each player secretly chooses a move based on the position at the start of the turn, using regular chess movement and king-safety rules: pinned pieces cannot expose their king, castling cannot start in, pass through or end in check, en passant is allowed, and pawns promote to queens. The check rule below is an additional restriction.</p>
+<p>• Each player secretly chooses a move based on the position at the start of the turn, using regular chess movement and king-safety rules: pinned pieces cannot expose their king, castling cannot start in, pass through or end in check, en passant is allowed, and pawns promote to queens.</p>
 <p>• Moves are resolved in rounds, one square at a time, with White considered first. Knights jump instantly, as do both pieces when castling.</p>
 <p>• Mutual attacks = mutual destruction.</p>
-<p><b>Check</b> — If you’re in check you must move your king, even if another piece could capture the attacker or block the check. If you have no legal move you pass. There is no checkmate: capture the enemy king to win; if both kings fall in the same turn it’s a draw.</p>
+<p><b>Check</b> — If you’re in check, your chosen move must escape it in the starting position: move the king, capture the attacker, or block the attack. Because moves happen simultaneously, the opponent’s move may change the outcome. If you have no legal move you pass. There is no checkmate: capture the enemy king to win; if both kings fall in the same turn it’s a draw.</p>
 <p><b>Collisions</b> — If opposing moving pieces are on the same square in a round, or two non-jumping pieces cross over each other, they collide and movement stops. A piece that reaches its destination waits there while the other completes its move. Knights and castling pieces jump directly to their destinations without crossing the squares between. If both pieces could capture in their chosen direction, both die, including when they cross. If only one could (a pawn can’t capture when moving straight ahead), the other dies and the capturer stays on the collision square. If neither could capture, both stay on their previous squares.</p>
 <p>With no collision, each piece reaches its destination and captures whatever is still there; a piece that moved away has escaped.</p>
 <p>When castling, the king and rook both land instantly and can collide on their landing squares; the king is considered before the rook. En passant works if the enemy pawn completed a double-step last turn and is still there. Draw after 50 turns with no capture or pawn move, or if only kings remain.</p>
-<p>The AI uses its <i>foresight</i> to look ahead, scoring each of its moves against the opponent’s likely replies (60% worst case, 40% average). It then picks randomly among its top 1 (High), 5 (Medium) or 100 (Low) moves.</p>
+<p>The AI uses its <i>foresight</i> to look ahead, scoring material, piece positions, legal mobility and king safety against the opponent’s likely replies (60% worst case, 40% average). It caches repeated positions while thinking. Positional factors help distinguish moves while captures remain the main priority. It then picks randomly among its top 1 (High), 5 (Medium) or 100 (Low) moves.</p>
 </details>
 </aside></main>
 <script>
 const $=i=>document.getElementById(i),isW=p=>p>='A'&&p<='Z',PV={P:100,N:320,B:330,R:500,Q:900,K:20000},GL={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'},KK={high:1,medium:5,low:100},VS='\uFE0E';
 const DN=[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]],DK=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+const knightSources=Array.from({length:64},(_,s)=>DN.map(([dr,dc])=>[(s>>3)+dr,(s&7)+dc]).filter(([r,c])=>r>=0&&r<8&&c>=0&&c<8).map(([r,c])=>r*8+c));
+const attackRays=Array.from({length:64},(_,s)=>DK.map(([dr,dc])=>{const ray=[];for(let r=(s>>3)+dr,c=(s&7)+dc;r>=0&&r<8&&c>=0&&c<8;r+=dr,c+=dc)ray.push(r*8+c);return ray}));
+const PST={
+ P:[0,0,0,0,0,0,0,0,24,26,28,30,30,28,26,24,14,16,18,22,22,18,16,14,8,10,12,16,16,12,10,8,4,6,8,12,12,8,6,4,2,2,4,6,6,4,2,2,0,0,0,-2,-2,0,0,0,0,0,0,0,0,0,0,0],
+ N:[-20,-14,-10,-10,-10,-10,-14,-20,-14,-6,0,2,2,0,-6,-14,-10,0,6,8,8,6,0,-10,-10,2,8,12,12,8,2,-10,-10,2,8,12,12,8,2,-10,-10,0,6,8,8,6,0,-10,-14,-6,0,2,2,0,-6,-14,-20,-14,-10,-10,-10,-10,-14,-20],
+ B:[-10,-6,-6,-6,-6,-6,-6,-10,-6,0,0,0,0,0,0,-6,-6,0,4,6,6,4,0,-6,-6,2,6,8,8,6,2,-6,-6,2,6,8,8,6,2,-6,-6,4,4,6,6,4,4,-6,-6,4,0,0,0,0,4,-6,-10,-6,-6,-6,-6,-6,-6,-10],
+ R:[2,2,2,4,4,2,2,2,8,10,10,10,10,10,10,8,0,0,0,2,2,0,0,0,0,0,0,2,2,0,0,0,0,0,0,2,2,0,0,0,0,0,0,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,0,0,0],
+ Q:[-8,-6,-4,-2,-2,-4,-6,-8,-6,-2,0,0,0,0,-2,-6,-4,0,2,2,2,2,0,-4,-2,0,2,4,4,2,0,-2,-2,0,2,4,4,2,0,-2,-4,0,2,2,2,2,0,-4,-6,-2,0,0,0,0,-2,-6,-8,-6,-4,-2,-2,-4,-6,-8],
+ K:[-20,-20,-20,-20,-20,-20,-20,-20,-18,-18,-18,-18,-18,-18,-18,-18,-16,-16,-16,-16,-16,-16,-16,-16,-14,-14,-14,-14,-14,-14,-14,-14,-10,-10,-12,-14,-14,-12,-10,-10,-6,-6,-8,-10,-10,-8,-6,-6,0,0,-2,-6,-6,-2,0,0,2,6,12,-4,-8,0,14,4],
+ endK:[-12,-8,-6,-6,-6,-6,-8,-12,-8,-4,0,0,0,0,-4,-8,-6,0,4,6,6,4,0,-6,-6,0,6,10,10,6,0,-6,-6,0,6,10,10,6,0,-6,-6,0,4,6,6,4,0,-6,-8,-4,0,0,0,0,-4,-8,-12,-8,-6,-6,-6,-6,-8,-12]
+};
 const sq=i=>'abcdefgh'[i&7]+(8-(i>>3));let G={};
 function gen0(b,w){const m=[];let s=0;
  const add=(r,c)=>{if(r<0||r>7||c<0||c>7)return 0;const q=b[r*8+c];if(q==='.'){m.push(s*64+r*8+c);return 1}if(isW(q)!==w)m.push(s*64+r*8+c);return 2};
@@ -115,31 +126,51 @@ function resolve(b,mw,mb,I){const n=b.slice(),d=[],sides=[[],[]],moves=[mw,mb];
  if(I)I.d=d;return n}
 function att(b,s,bw){const r=s>>3,c=s&7,pr=bw?r+1:r-1,pp=bw?'P':'p';
  if(pr>=0&&pr<8){if(c>0&&b[pr*8+c-1]===pp)return 1;if(c<7&&b[pr*8+c+1]===pp)return 1}
- const N=bw?'N':'n';
- for(const[a,d]of DN){const rr=r+a,cc=c+d;if(rr>=0&&rr<8&&cc>=0&&cc<8&&b[rr*8+cc]===N)return 1}
- for(let i=0;i<8;i++){const a=DK[i][0],d=DK[i][1];let rr=r+a,cc=c+d,k=0;
-  while(rr>=0&&rr<8&&cc>=0&&cc<8){const q=b[rr*8+cc];if(q!=='.'){const u=q.toUpperCase();if(isW(q)===bw&&(((u==='R'||u==='Q')&&i<4)||((u==='B'||u==='Q')&&i>=4)||(u==='K'&&k===0)))return 1;break}rr+=a;cc+=d;k++}}
+ const N=bw?'N':'n',R=bw?'R':'r',B=bw?'B':'b',Q=bw?'Q':'q',K=bw?'K':'k';
+ for(const source of knightSources[s])if(b[source]===N)return 1;
+ for(let i=0;i<8;i++){const ray=attackRays[s][i];for(let j=0;j<ray.length;j++){const q=b[ray[j]];if(q!=='.'){if(q===Q||q===(i<4?R:B)||(j===0&&q===K))return 1;break}}}
  return 0}
 const ksq=(b,w)=>b.indexOf(w?'K':'k');
-function legalOne(b,w,mv,ks,chk){const f=mv>>6,t=mv&63;if(chk&&f!==ks)return 0;
+function legalOne(b,w,mv,ks,chk){const f=mv>>6,t=mv&63;
  if(f===ks&&Math.abs(t-f)===2&&(chk||att(b,(f+t)/2,!w)))return 0;
  const pf=b[f],pt=b[t];let ep=-1,pe='.';b[t]=pf;b[f]='.';
  if((pf==='P'||pf==='p')&&(f&7)!==(t&7)&&pt==='.'){ep=(f>>3)*8+(t&7);pe=b[ep];b[ep]='.'}
  const bad=att(b,f===ks?t:ks,!w);b[f]=pf;b[t]=pt;if(ep>=0)b[ep]=pe;return bad?0:1}
 function gen(b,w,lg){const m=gen0(b,w);if(!lg)return m;const ks=ksq(b,w);if(ks<0)return m;const chk=att(b,ks,!w);return m.filter(x=>legalOne(b,w,x,ks,chk))}
 function topN(b,w,n){const m=gen0(b,w).map(x=>[x,hs(b,x)]).sort((x,y)=>y[1]-x[1]),ks=ksq(b,w),chk=ks>=0&&att(b,ks,!w),o=[];for(const[x]of m){if(ks<0||legalOne(b,w,x,ks,chk)){o.push(x);if(o.length>=n)break}}return o}
-function ev(b,w){let s=0,wk=0,bk=0;for(let i=0;i<64;i++){const p=b[i];if(p==='.')continue;const t=p.toUpperCase(),wh=isW(p),r=i>>3,c=i&7,ce=7-Math.abs(c-3.5)-Math.abs(r-3.5);
- if(t==='K'){if(wh)wk=1;else bk=1;continue}
- const v=PV[t]+(t==='P'?(wh?6-r:r-1)*6+ce*2:t==='Q'?ce:ce*4);s+=wh?v:-v}
- if(!wk||!bk)s=wk?1e5:bk?-1e5:0;return w?s:-s}
+function kingSafety(b,w,k,phase,chk=att(b,k,!w)){const r=k>>3,c=k&7,pr=r+(w?-1:1),pawn=w?'P':'p';let s=chk?-20:0;
+ if(!phase)return s;
+ if(pr>=0&&pr<8)for(let dc=-1;dc<=1;dc++)if(c+dc>=0&&c+dc<8&&b[pr*8+c+dc]===pawn)s+=3*phase;
+ for(const[dr,dc]of DK){const rr=r+dr,cc=c+dc;if(rr>=0&&rr<8&&cc>=0&&cc<8&&att(b,rr*8+cc,!w))s-=2*phase}
+ return s}
+function mobility(b,w,k,chk){let count=0;for(const m of gen0(b,w))if(legalOne(b,w,m,k,chk))count++;return count}
+function ev(b,w){let material=0,position=0,power=0,wk=-1,bk=-1,pieces=0;
+ for(let i=0;i<64;i++){const p=b[i];if(p==='.')continue;const t=p.toUpperCase(),wh=isW(p);
+  if(t==='K'){if(wh)wk=i;else bk=i;continue}
+  pieces++;material+=(wh?1:-1)*PV[t];position+=(wh?1:-1)*PST[t][wh?i:i^56];if(t!=='P')power+=PV[t]}
+ if(wk<0||bk<0){const s=wk>=0?1e5:bk>=0?-1e5:0;return w?s:-s}
+ if(!pieces)return 0;
+ const phase=Math.min(1,power/5100);
+ position+=phase*(PST.K[wk]-PST.K[bk^56])+(1-phase)*(PST.endK[wk]-PST.endK[bk^56]);
+ const wc=att(b,wk,false),bc=att(b,bk,true);
+ position+=kingSafety(b,true,wk,phase,wc)-kingSafety(b,false,bk,phase,bc);
+ position+=mobility(b,true,wk,wc)-mobility(b,false,bk,bc);
+ // Bound positional influence so a pawn advantage remains decisive.
+ const score=material+position/(1+Math.abs(position)/40);return w?score:-score}
 function hs(b,m){const t=m&63,p=b[m>>6].toUpperCase(),q=b[t],r=t>>3,c=t&7;return(q==='.'?0:PV[q.toUpperCase()]*10)-Math.min(PV[p],900)/10+(7-Math.abs(c-3.5)-Math.abs(r-3.5))*3+(p==='P'&&(r===0||r===7)?800:0)+(p==='P'&&q==='.'&&((m>>6)&7)!==c?1000:0)+(p==='K'&&Math.abs(t-(m>>6))===2?40:0)}
 
-function nv(b,w,d){const M=topN(b,w,d>=2?4:6),O0=topN(b,!w,d>=2?4:6),O=O0.length?O0:[-1];if(!M.length)M.push(-1);let best=-1e9;
- for(const m of M){let mn=1e9,sm=0;for(const o of O){const nb=w?resolve(b,m,o):resolve(b,o,m);let e=ev(nb,w);if(d>1&&Math.abs(e)<5e4)e=nv(nb,w,d-1);mn=Math.min(mn,e);sm+=e}best=Math.max(best,.6*mn+.4*sm/O.length)}
- return best}
+const cacheKey=b=>b.slice(0,64).join('')+'|'+b.slice(64,70).join(',');
+function cachePut(cache,key,value){if(cache.size<100000)cache.set(key,value)}
+function cachedEv(b,w,cache){if(!cache)return ev(b,w);const key='e'+(w?'w':'b')+cacheKey(b);let score=cache.get(key);
+ if(score===undefined){score=ev(b,w);cachePut(cache,key,score)}return score}
+function nv(b,w,d,cache){if(b.slice(0,64).every(p=>p==='.'||p==='K'||p==='k'))return ev(b,w);const key=cache?'n'+(w?'w':'b')+d+cacheKey(b):'';
+ if(cache){const saved=cache.get(key);if(saved!==undefined)return saved}
+ const M=topN(b,w,d>=2?4:6),O0=topN(b,!w,d>=2?4:6),O=O0.length?O0:[-1];if(!M.length)M.push(-1);let best=-1e9;
+ for(const m of M){let mn=1e9,sm=0;for(const o of O){const nb=w?resolve(b,m,o):resolve(b,o,m),e=d>1&&nb.includes('K')&&nb.includes('k')?nv(nb,w,d-1,cache):cachedEv(nb,w,cache);mn=Math.min(mn,e);sm+=e}best=Math.max(best,.6*mn+.4*sm/O.length)}
+ if(cache)cachePut(cache,key,best);return best}
 const tick=()=>new Promise(r=>setTimeout(r,0));
-async function aiPick(b,w,d,k,tk,s){const mine=gen(b,w,1),o0=topN(b,!w,24),O=o0.length?o0:[-1],res=[];let i=0;
- for(const m of mine){let mn=1e9,sm=0;for(const o of O){const nb=w?resolve(b,m,o):resolve(b,o,m);let e=ev(nb,w);if(d>1&&Math.abs(e)<5e4)e=nv(nb,w,d-1);mn=Math.min(mn,e);sm+=e}
+async function aiPick(b,w,d,k,tk,s){const mine=gen(b,w,1),o0=topN(b,!w,24),O=o0.length?o0:[-1],res=[],cache=new Map();let i=0;
+ for(const m of mine){let mn=1e9,sm=0;for(const o of O){const nb=w?resolve(b,m,o):resolve(b,o,m),e=d>1&&nb.includes('K')&&nb.includes('k')?nv(nb,w,d-1,cache):cachedEv(nb,w,cache);mn=Math.min(mn,e);sm+=e}
   res.push([m,.6*mn+.4*sm/O.length]);G.prog[s]=++i+'/'+mine.length;note();await tick();if(tk!==G.token)return null}
  res.sort((x,y)=>y[1]-x[1]);
  if(k===1){const t=res[0][1]-1e-9,tp=res.filter(x=>x[1]>=t);return tp[Math.random()*tp.length|0][0]}
