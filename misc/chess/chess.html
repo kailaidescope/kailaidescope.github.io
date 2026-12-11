@@ -56,17 +56,22 @@ details.card{font-size:13px;color:#c3c2c1}summary{cursor:pointer;font-weight:700
 <button class="btn" id="new">New game</button> <button class="btn s" id="pause" hidden>Pause</button> <button class="btn s" id="prev" title="Previous turn">◀ Prev</button> <button class="btn s" id="next" title="Next turn">Next ▶</button></div>
 <div class="card"><h3>Moves</h3><div id="log"></div></div>
 <details class="card"><summary>Rules &amp; AI</summary>
-<p>Each turn both players secretly pick a move, then both are revealed and played at the same time.</p>
-<p>There is no check: capture the enemy king to win. If both kings fall in one turn, it’s a draw.</p>
-<p>Two pieces moving to the same empty square clash: the more valuable piece survives; equal pieces destroy each other. Two pieces that capture each other’s squares destroy each other.</p>
-<p>Moves can’t be blocked by a piece that moves into the path. Castling and en passant are allowed, with no check restrictions (you may castle out of, through or into attack). A castling rook travels with the king, even if an enemy piece lands on its home square. En passant works if the enemy pawn double-stepped last turn and is still there. Pawns promote to queens. Draw after 50 turns with no capture or pawn move, or if only kings remain.</p>
-<p>The AI looks <i>depth</i> turns ahead, scoring each of its moves against the opponent’s likely replies (60% worst case, 40% average). It then picks randomly among its top 1 (High), 5 (Medium) or 100 (Easy) moves.</p></details>
+<p><b>Core logic</b></p>
+<p>• Each player secretly chooses a move based on the position at the start of the turn, using regular chess movement and king-safety rules: pinned pieces cannot expose their king, castling cannot start in, pass through or end in check, en passant is allowed, and pawns promote to queens. The check rule below is an additional restriction.</p>
+<p>• Moves are resolved in rounds, one square at a time, with White considered first. Knights jump instantly, as do both pieces when castling.</p>
+<p>• Mutual attacks = mutual destruction.</p>
+<p><b>Check</b> — If you’re in check you must move your king, even if another piece could capture the attacker or block the check. If you have no legal move you pass. There is no checkmate: capture the enemy king to win; if both kings fall in the same turn it’s a draw.</p>
+<p><b>Collisions</b> — If opposing moving pieces are on the same square in a round, or two non-jumping pieces cross over each other, they collide and movement stops. A piece that reaches its destination waits there while the other completes its move. Knights and castling pieces jump directly to their destinations without crossing the squares between. If both pieces could capture in their chosen direction, both die, including when they cross. If only one could (a pawn can’t capture when moving straight ahead), the other dies and the capturer stays on the collision square. If neither could capture, both stay on their previous squares.</p>
+<p>With no collision, each piece reaches its destination and captures whatever is still there; a piece that moved away has escaped.</p>
+<p>When castling, the king and rook both land instantly and can collide on their landing squares; the king is considered before the rook. En passant works if the enemy pawn completed a double-step last turn and is still there. Draw after 50 turns with no capture or pawn move, or if only kings remain.</p>
+<p>The AI looks <i>depth</i> turns ahead, scoring each of its moves against the opponent’s likely replies (60% worst case, 40% average). It then picks randomly among its top 1 (High), 5 (Medium) or 100 (Easy) moves.</p>
+</details>
 </aside></main>
 <script>
 const $=i=>document.getElementById(i),isW=p=>p>='A'&&p<='Z',PV={P:100,N:320,B:330,R:500,Q:900,K:20000},GL={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'},KK={high:1,medium:5,easy:100},VS='\uFE0E';
 const DN=[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]],DK=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
 const sq=i=>'abcdefgh'[i&7]+(8-(i>>3));let G={};
-function gen(b,w){const m=[];let s=0;
+function gen0(b,w){const m=[];let s=0;
  const add=(r,c)=>{if(r<0||r>7||c<0||c>7)return 0;const q=b[r*8+c];if(q==='.'){m.push(s*64+r*8+c);return 1}if(isW(q)!==w)m.push(s*64+r*8+c);return 2};
  for(s=0;s<64;s++){const p=b[s];if(p==='.'||isW(p)!==w)continue;const r=s>>3,c=s&7,t=p.toUpperCase();
   if(t==='P'){const dr=w?-1:1,r1=r+dr;if(b[r1*8+c]==='.'){m.push(s*64+r1*8+c);const r2=r+2*dr;if(r===(w?6:1)&&b[r2*8+c]==='.')m.push(s*64+r2*8+c)}
@@ -75,30 +80,59 @@ function gen(b,w){const m=[];let s=0;
   else if(t==='K'){DK.forEach(([a,d])=>add(r+a,c+d));const o=w?64:66,h=w?60:4,R=w?'R':'r';if(s===h){if(b[o]&&b[h+3]===R&&b[h+1]==='.'&&b[h+2]==='.')m.push(s*64+h+2);if(b[o+1]&&b[h-4]===R&&b[h-1]==='.'&&b[h-2]==='.'&&b[h-3]==='.')m.push(s*64+h-2)}}
   else for(const[a,d]of t==='R'?DK.slice(0,4):t==='B'?DK.slice(4):DK){let rr=r+a,cc=c+d;while(add(rr,cc)===1){rr+=a;cc+=d}}}
  return m}
-function resolve(b,mw,mb,I){const n=b.slice(),fw=mw<0?-1:mw>>6,tw=mw<0?-1:mw&63,fb=mb<0?-1:mb>>6,tb=mb<0?-1:mb&63,pw=fw<0?'.':b[fw],pb=fb<0?'.':b[fb],d=[];
- if(fw>=0)n[fw]='.';if(fb>=0)n[fb]='.';const sp=[];
- for(const[f,t,p]of[[fw,tw,pw],[fb,tb,pb]]){if(f<0)continue;
-  if(p==='K'||p==='k'){if(Math.abs(t-f)===2){const rf=t>f?f+3:f-4,rt=t>f?f+1:f-1;if(n[rf]!=='.'){sp.push([rt,n[rf]]);n[rf]='.'}}}
-  else if((p==='P'||p==='p')&&(f&7)!==(t&7)&&b[t]==='.'){const v=(f>>3)*8+(t&7);if(n[v]!=='.'){d.push(n[v]);n[v]='.'}}}
- if(fw>=0&&fb>=0&&tw===fb&&tb===fw){d.push(pw,pb);if(I)I.k='swap'}
- else if(fw>=0&&fb>=0&&tw===tb){const a=PV[pw.toUpperCase()],c=PV[pb.toUpperCase()];if(a>c){n[tw]=pw;d.push(pb)}else if(c>a){n[tw]=pb;d.push(pw)}else d.push(pw,pb);if(I)I.k='clash'}
- else{if(fw>=0){if(n[tw]!=='.')d.push(n[tw]);n[tw]=pw}if(fb>=0){if(n[tb]!=='.')d.push(n[tb]);n[tb]=pb}}
- for(const[rt,rp]of sp){if(n[rt]!=='.')d.push(n[rt]);n[rt]=rp}
+function path(b,m){const f=m>>6,t=m&63,p=b[f];if(p.toUpperCase()==='N'||(p.toUpperCase()==='K'&&Math.abs(t-f)===2))return[t];const tr=t>>3,tc=t&7,dr=Math.sign(tr-(f>>3)),dc=Math.sign(tc-(f&7)),a=[];let r=(f>>3)+dr,c=(f&7)+dc;for(;;){a.push(r*8+c);if(r===tr&&c===tc)break;r+=dr;c+=dc}return a}
+const pos=(P,f,t)=>t<1||!P.length?f:P[Math.min(t,P.length)-1];
+const capc=(b,m)=>{const p=b[m>>6];return!(p==='P'||p==='p')||((m>>6)&7)!==(m&7)};
+function resolve(b,mw,mb,I){const n=b.slice(),d=[],sides=[[],[]],moves=[mw,mb];
+ for(let side=0;side<2;side++){const m=moves[side];if(m<0)continue;const f=m>>6,t=m&63,p=b[f],castle=p.toUpperCase()==='K'&&Math.abs(t-f)===2;
+  sides[side].push({f,t,p,path:path(b,m),capture:capc(b,m),jump:castle||p.toUpperCase()==='N'});
+  if(castle){const rf=t>f?f+3:f-4,rt=t>f?f+1:f-1;sides[side].push({f:rf,t:rt,p:b[rf],path:[rt],capture:true,jump:true})}}
+ const actors=sides.flat();for(const a of actors)n[a.f]='.';
+ const L=Math.max(0,...actors.map(a=>a.path.length));let collision=null,step=0;
+ for(step=1;step<=L&&!collision;step++){
+  for(const w of sides[0]){for(const x of sides[1]){const aw=pos(w.path,w.f,step-1),ax=pos(x.path,x.f,step-1),bw=pos(w.path,w.f,step),bx=pos(x.path,x.f,step);let s=-1;
+   if(bw===bx)s=bw;else if(!w.jump&&!x.jump&&bw!==aw&&bx!==ax&&bw===ax&&bx===aw)s=w.capture||!x.capture?bw:bx;
+   if(s>=0){collision={w,x,aw,ax,s};break}}if(collision)break}
+  for(const a of actors){if(collision&&(a===collision.w||a===collision.x))continue;if(step!==a.path.length)continue;
+   if(n[a.t]!=='.'){d.push(n[a.t]);n[a.t]='.'}
+   if(a.p.toUpperCase()==='P'&&(a.f&7)!==(a.t&7)&&b[a.t]==='.'){const v=(a.f>>3)*8+(a.t&7);if(n[v]!=='.'){d.push(n[v]);n[v]='.'}}}
+ }
+ const last=collision?step-1:L;
+ for(const a of actors){if(collision&&(a===collision.w||a===collision.x))continue;n[pos(a.path,a.f,last)]=a.p}
+ if(collision){const {w,x,aw,ax,s}=collision;if(I){I.k=1;I.s=s}
+  if(w.capture&&x.capture)d.push(w.p,x.p);else if(w.capture){d.push(x.p);n[s]=w.p}else if(x.capture){d.push(w.p);n[s]=x.p}else{n[aw]=w.p;n[ax]=x.p}}
  for(let c=0;c<8;c++){if(n[c]==='P')n[c]='Q';if(n[56+c]==='p')n[56+c]='q'}
- for(const s of[fw,tw,fb,tb]){if(s===60){n[64]=0;n[65]=0}else if(s===63)n[64]=0;else if(s===56)n[65]=0;else if(s===4){n[66]=0;n[67]=0}else if(s===7)n[66]=0;else if(s===0)n[67]=0}
- n[68]=pb==='p'&&tb-fb===16?(fb+tb)/2:-1;n[69]=pw==='P'&&fw-tw===16?(fw+tw)/2:-1;
+ for(const[s,p,rights]of[[60,'K',[64,65]],[63,'R',[64]],[56,'R',[65]],[4,'k',[66,67]],[7,'r',[66]],[0,'r',[67]]])
+  if(b[s]===p&&n[s]!==p)for(const right of rights)n[right]=0;
+ const fw=mw<0?-1:mw>>6,tw=mw<0?-1:mw&63,fb=mb<0?-1:mb>>6,tb=mb<0?-1:mb&63;
+ n[68]=fb>=0&&b[fb]==='p'&&tb-fb===16&&n[tb]==='p'?(fb+tb)/2:-1;n[69]=fw>=0&&b[fw]==='P'&&fw-tw===16&&n[tw]==='P'?(fw+tw)/2:-1;
  if(I)I.d=d;return n}
+function att(b,s,bw){const r=s>>3,c=s&7,pr=bw?r+1:r-1,pp=bw?'P':'p';
+ if(pr>=0&&pr<8){if(c>0&&b[pr*8+c-1]===pp)return 1;if(c<7&&b[pr*8+c+1]===pp)return 1}
+ const N=bw?'N':'n';
+ for(const[a,d]of DN){const rr=r+a,cc=c+d;if(rr>=0&&rr<8&&cc>=0&&cc<8&&b[rr*8+cc]===N)return 1}
+ for(let i=0;i<8;i++){const a=DK[i][0],d=DK[i][1];let rr=r+a,cc=c+d,k=0;
+  while(rr>=0&&rr<8&&cc>=0&&cc<8){const q=b[rr*8+cc];if(q!=='.'){const u=q.toUpperCase();if(isW(q)===bw&&(((u==='R'||u==='Q')&&i<4)||((u==='B'||u==='Q')&&i>=4)||(u==='K'&&k===0)))return 1;break}rr+=a;cc+=d;k++}}
+ return 0}
+const ksq=(b,w)=>b.indexOf(w?'K':'k');
+function legalOne(b,w,mv,ks,chk){const f=mv>>6,t=mv&63;if(chk&&f!==ks)return 0;
+ if(f===ks&&Math.abs(t-f)===2&&(chk||att(b,(f+t)/2,!w)))return 0;
+ const pf=b[f],pt=b[t];let ep=-1,pe='.';b[t]=pf;b[f]='.';
+ if((pf==='P'||pf==='p')&&(f&7)!==(t&7)&&pt==='.'){ep=(f>>3)*8+(t&7);pe=b[ep];b[ep]='.'}
+ const bad=att(b,f===ks?t:ks,!w);b[f]=pf;b[t]=pt;if(ep>=0)b[ep]=pe;return bad?0:1}
+function gen(b,w,lg){const m=gen0(b,w);if(!lg)return m;const ks=ksq(b,w);if(ks<0)return m;const chk=att(b,ks,!w);return m.filter(x=>legalOne(b,w,x,ks,chk))}
+function topN(b,w,n){const m=gen0(b,w).map(x=>[x,hs(b,x)]).sort((x,y)=>y[1]-x[1]),ks=ksq(b,w),chk=ks>=0&&att(b,ks,!w),o=[];for(const[x]of m){if(ks<0||legalOne(b,w,x,ks,chk)){o.push(x);if(o.length>=n)break}}return o}
 function ev(b,w){let s=0,wk=0,bk=0;for(let i=0;i<64;i++){const p=b[i];if(p==='.')continue;const t=p.toUpperCase(),wh=isW(p),r=i>>3,c=i&7,ce=7-Math.abs(c-3.5)-Math.abs(r-3.5);
  if(t==='K'){if(wh)wk=1;else bk=1;continue}
  const v=PV[t]+(t==='P'?(wh?6-r:r-1)*6+ce*2:t==='Q'?ce:ce*4);s+=wh?v:-v}
  if(!wk||!bk)s=wk?1e5:bk?-1e5:0;return w?s:-s}
 function hs(b,m){const t=m&63,p=b[m>>6].toUpperCase(),q=b[t],r=t>>3,c=t&7;return(q==='.'?0:PV[q.toUpperCase()]*10)-Math.min(PV[p],900)/10+(7-Math.abs(c-3.5)-Math.abs(r-3.5))*3+(p==='P'&&(r===0||r===7)?800:0)+(p==='P'&&q==='.'&&((m>>6)&7)!==c?1000:0)+(p==='K'&&Math.abs(t-(m>>6))===2?40:0)}
-const topN=(b,mv,n)=>mv.map(m=>[m,hs(b,m)]).sort((x,y)=>y[1]-x[1]).slice(0,n).map(x=>x[0]);
-function nv(b,w,d){const M=topN(b,gen(b,w),d>=2?4:6),O0=topN(b,gen(b,!w),d>=2?4:6),O=O0.length?O0:[-1];if(!M.length)M.push(-1);let best=-1e9;
+
+function nv(b,w,d){const M=topN(b,w,d>=2?4:6),O0=topN(b,!w,d>=2?4:6),O=O0.length?O0:[-1];if(!M.length)M.push(-1);let best=-1e9;
  for(const m of M){let mn=1e9,sm=0;for(const o of O){const nb=w?resolve(b,m,o):resolve(b,o,m);let e=ev(nb,w);if(d>1&&Math.abs(e)<5e4)e=nv(nb,w,d-1);mn=Math.min(mn,e);sm+=e}best=Math.max(best,.6*mn+.4*sm/O.length)}
  return best}
 const tick=()=>new Promise(r=>setTimeout(r,0));
-async function aiPick(b,w,d,k,tk,s){const mine=gen(b,w),o0=topN(b,gen(b,!w),24),O=o0.length?o0:[-1],res=[];let i=0;
+async function aiPick(b,w,d,k,tk,s){const mine=gen(b,w,1),o0=topN(b,!w,24),O=o0.length?o0:[-1],res=[];let i=0;
  for(const m of mine){let mn=1e9,sm=0;for(const o of O){const nb=w?resolve(b,m,o):resolve(b,o,m);let e=ev(nb,w);if(d>1&&Math.abs(e)<5e4)e=nv(nb,w,d-1);mn=Math.min(mn,e);sm+=e}
   res.push([m,.6*mn+.4*sm/O.length]);G.prog[s]=++i+'/'+mine.length;note();await tick();if(tk!==G.token)return null}
  res.sort((x,y)=>y[1]-x[1]);
@@ -108,13 +142,13 @@ function fmt(b,m){if(m<0)return'pass';const f=m>>6,t=m&63,p=b[f].toUpperCase();i
 const planSide=()=>['w','b'].find(s=>G.types[s]==='human'&&!G.locked[s])||null;
 function startTurn(){G.waiting=false;G.pend=true;const tk=G.token;
  for(const s of['w','b']){const w=s==='w';
-  if(!gen(G.board,w).length){G.plan[s]=-1;G.locked[s]=true;continue}
+  if(!gen(G.board,w,1).length){G.plan[s]=-1;G.locked[s]=true;continue}
   if(G.types[s]!=='human')aiPick(G.board.slice(),w,G.depth[s],KK[G.types[s]],tk,s).then(m=>{if(tk!==G.token||m==null)return;G.plan[s]=m;G.locked[s]=true;render();checkReady()})}
  render();checkReady()}
 function checkReady(){if(G.locked.w&&G.locked.b&&!G.busy&&!G.over){G.busy=true;const tk=G.token;setTimeout(()=>reveal(tk),300)}}
 function reveal(tk){if(tk!==G.token)return;
  const b=G.board,mw=G.plan.w,mb=G.plan.b,I={},nb=resolve(b,mw,mb,I);
- const lab=I.k==='clash'?`⚔ Clash on ${sq(mw&63)}`:I.k==='swap'?'⚔ Pieces crossed':'';
+ const lab=I.k?`⚔ Collision on ${sq(I.s)}`:'';
  const lost=I.d.length?'Lost: '+I.d.map(p=>`<span class="${isW(p)?'lw':'lb'}">${GL[p.toUpperCase()]}${VS}</span>`).join(''):'';
  G.log.push({n:G.turn,w:fmt(b,mw),b:fmt(b,mb),nt:[lab,lost].filter(Boolean).join(' · ')});
  const pm=(mw>=0&&b[mw>>6]==='P')||(mb>=0&&b[mb>>6]==='p');
@@ -128,7 +162,7 @@ function reveal(tk){if(tk!==G.token)return;
  if(G.types.w!=='human'&&G.types.b!=='human')G.timer=setTimeout(()=>{if(G.paused){G.waiting=true;render()}else startTurn()},900);else startTurn()}
 function onSq(s){const side=planSide();if(!side||G.over||G.view!=null)return;const p=G.board[s],mine=p!=='.'&&isW(p)===(side==='w');
  if(G.sel!=null&&G.targets.includes(s)){G.plan[side]=G.sel*64+s;G.sel=null;G.targets=[];G.locked[side]=true;render();checkReady();return}
- else if(mine){G.sel=s;G.targets=gen(G.board,side==='w').filter(m=>m>>6===s).map(m=>m&63);G.plan[side]=null}
+ else if(mine){G.sel=s;G.targets=gen(G.board,side==='w',1).filter(m=>m>>6===s).map(m=>m&63);G.plan[side]=null}
  else{G.sel=null;G.targets=[]}render()}
 function lock(){const s=planSide();if(!s||G.plan[s]==null||G.view!=null)return;G.locked[s]=true;G.sel=null;G.targets=[];render();checkReady()}
 function arr(m,col){if(m<0)return'';const xy=s=>{const r=s>>3,c=s&7;return G.flip?[7-c+.5,7-r+.5]:[c+.5,r+.5]},[x1,y1]=xy(m>>6),[x2,y2]=xy(m&63),dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L,px=-uy,py=ux,bx=x2-ux*.32,by=y2-uy*.32;
