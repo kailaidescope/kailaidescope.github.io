@@ -120,3 +120,53 @@ test('ordinary moves capture stationary pieces and moved pieces escape',()=>{
  [n]=run(b,move('b2','b6'),move('b6','c6'));
  assert.equal(n[at('b6')],'R');assert.equal(n[at('c6')],'r');
 });
+
+function gameUI(){
+ const elements={};
+ const document={getElementById(id){return elements[id]||(elements[id]={innerHTML:'',value:['dw','db'].includes(id)?'2':['sw','sb'].includes(id)?'medium':'',hidden:false})},addEventListener(){}};
+ const context=vm.createContext({document,setTimeout:()=>1,clearTimeout(){}});
+ vm.runInContext(html.split('<script>')[1].split('</script>')[0],context);
+ for(const id of ['dw','db','sw','sb'])document.getElementById(id);
+ return {elements,context,run:code=>vm.runInContext(code,context)};
+}
+test('AI settings appear only for AI and apply skill and foresight on a new game',()=>{
+ const {elements:e,run}=gameUI();
+ assert.equal(e.aiw.hidden,true);assert.equal(e.aib.hidden,false);
+ e.tw.value='ai';e.tw.onchange();e.sw.value='low';e.dw.value='3';
+ assert.equal(e.aiw.hidden,false);assert.equal(run('G.types.w'),'human');
+ run('newGame()');
+ assert.equal(run('G.types.w'),'low');assert.equal(run('G.depth.w'),3);
+ assert.match(e.pbot.innerHTML,/AI · Low · foresight 3/);
+ e.tw.value='human';e.tw.onchange();assert.equal(e.aiw.hidden,true);
+});
+test('two-human handoff shows the original board without revealing the locked move',()=>{
+ const {elements:e,run}=gameUI();
+ e.tb.value='human';e.tb.onchange();run('newGame()');
+ const original=e.board.innerHTML;
+ run(`onSq(${at('e2')});onSq(${at('e4')})`);
+ assert.equal(e.board.innerHTML,original);
+ assert.match(e.np.innerHTML,/Pass the device to Black/);
+ assert.doesNotMatch(e.np.innerHTML,/e2|e4/);
+ assert.equal(run('planSide()'),'b');
+});
+test('victory and defeat overlays follow the human side, persist through history and clear on a new game',()=>{
+ for(const [pieces,white,black,types,label] of [
+  [{a1:'K',b2:'R',b8:'k'},move('b2','b8'),-1,{w:'human',b:'medium'},'🎉 Victory! 🎉'],
+  [{b1:'K',b7:'r',h8:'k'},-1,move('b7','b1'),{w:'human',b:'medium'},'🥶 Defeat 🥲'],
+  [{a1:'K',b2:'R',b8:'k'},move('b2','b8'),-1,{w:'medium',b:'human'},'🥶 Defeat 🥲'],
+  [{b1:'K',b7:'r',h8:'k'},-1,move('b7','b1'),{w:'medium',b:'human'},'🎉 Victory! 🎉']
+ ]){
+  const {elements:e,context,run}=gameUI();
+  context.testBoard=board(pieces);context.testTypes=types;
+  run(`G.board=testBoard.slice();G.types=testTypes;G.plan={w:${white},b:${black}};reveal(G.token)`);
+  assert.ok(e.board.innerHTML.includes(label));
+  e.prev.onclick();assert.ok(e.board.innerHTML.includes(label));
+  run('newGame()');assert.doesNotMatch(e.board.innerHTML,/class="result"/);
+ }
+});
+test('a simultaneous loss of both kings displays a draw',()=>{
+ const {elements:e,context,run}=gameUI();
+ context.testBoard=board({a1:'K',b7:'R',b8:'k',a2:'r'});
+ run(`G.board=testBoard.slice();G.plan={w:${move('b7','b8')},b:${move('a2','a1')}};reveal(G.token)`);
+ assert.match(e.board.innerHTML,/🤝 Draw 🤝/);
+});

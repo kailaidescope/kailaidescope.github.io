@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>SimulChess</title>
-<meta name="claude:search" content="A simultaneous-move chess variant, like Diplomacy: both players secretly plan a move on a notepad, then both moves resolve at once. Play a human or an AI, or watch two AIs play. The AI has a configurable search depth and High, Medium or Easy difficulty. Styled like chess.com with a green board.">
+<meta name="claude:search" content="A simultaneous-move chess variant, like Diplomacy: both players secretly plan a move on a notepad, then both moves resolve at once. Play a human or an AI, or watch two AIs play. The AI has configurable foresight and High, Medium or Low skill. Styled like chess.com with a green board.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#312e2b;--panel:#262421;--tx:#fff;--mut:#a7a6a2;--g:#81b64c;--gd:#45753c;--bs:min(94vw,80vh,640px);color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -23,6 +23,8 @@ main{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;align-items:fle
 .tg::after{content:"";position:absolute;z-index:2;width:32%;height:32%;border-radius:50%;background:rgba(0,0,0,.15)}
 .tg.cap::after{width:100%;height:100%;background:radial-gradient(transparent 56%,rgba(0,0,0,.15) 58%)}
 .ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+.result{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;background:#000b;pointer-events:none}
+.result strong{font-size:clamp(24px,6vw,48px);text-shadow:0 2px 6px #000}.result span{font-size:clamp(14px,3vw,20px)}
 .pl{display:flex;align-items:center;gap:8px;height:42px;font-weight:600;font-size:15px}.mut{color:var(--mut);font-weight:400;font-size:13px}
 .chip{display:inline-block;width:20px;height:20px;border-radius:3px;flex:none}.chip.w{background:#fff}.chip.b{background:#1d1c1a;border:1px solid #666}
 aside{width:min(100%,360px)}
@@ -37,6 +39,7 @@ h3{margin:0 0 8px;font-size:14px;color:var(--mut);text-transform:uppercase;lette
 .btn:disabled{opacity:.45;cursor:default}.btn.s{background:#3c3a37;border-color:#2b2927;font-size:14px;padding:8px 12px}
 #np .btn{width:100%;margin-top:10px}
 .row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px;flex-wrap:wrap}.row b{width:44px}
+.ai-settings[hidden]{display:none}
 select,input{background:#3c3a37;color:#fff;border:1px solid #555;border-radius:4px;padding:6px 8px;font:inherit;font-size:13px}input{width:48px}
 .hint{color:var(--mut);font-size:12px;margin:8px 0 10px}
 #log{max-height:230px;overflow:auto}.lr{display:grid;grid-template-columns:26px 1fr 1fr;gap:2px 4px;font-size:13px;padding:4px}
@@ -50,9 +53,12 @@ details.card{font-size:13px;color:#c3c2c1}summary{cursor:pointer;font-weight:700
 <aside>
 <div class="card"><div id="np"></div></div>
 <div class="card"><h3>Players</h3>
-<div class="row"><span class="chip w"></span><b>White</b><select id="tw"></select><label>Depth <input id="dw" type="number" min="1" max="4" value="2"></label></div>
-<div class="row"><span class="chip b"></span><b>Black</b><select id="tb"></select><label>Depth <input id="db" type="number" min="1" max="4" value="2"></label></div>
-<div class="hint">Depth = turns the AI looks ahead (1–4; 4 is slow). Changes apply on New game.</div>
+<div class="row"><span class="chip w"></span><b>White</b><select id="tw" aria-label="White player"></select></div>
+<div class="row ai-settings" id="aiw" hidden><label>Foresight <input id="dw" type="number" min="1" max="4" value="2" aria-label="White foresight"></label><label>Skill <select id="sw" aria-label="White skill"><option value="high">High</option><option value="medium" selected>Medium</option><option value="low">Low</option></select></label></div>
+<div class="row"><span class="chip b"></span><b>Black</b><select id="tb" aria-label="Black player"></select></div>
+<div class="row ai-settings" id="aib" hidden><label>Foresight <input id="db" type="number" min="1" max="4" value="2" aria-label="Black foresight"></label><label>Skill <select id="sb" aria-label="Black skill"><option value="high">High</option><option value="medium" selected>Medium</option><option value="low">Low</option></select></label></div>
+<div class="hint">Foresight is how many moves the AI can see ahead. More moves takes longer.</div>
+<div class="hint">Changes apply on New game.</div>
 <button class="btn" id="new">New game</button> <button class="btn s" id="pause" hidden>Pause</button> <button class="btn s" id="prev" title="Previous turn">◀ Prev</button> <button class="btn s" id="next" title="Next turn">Next ▶</button></div>
 <div class="card"><h3>Moves</h3><div id="log"></div></div>
 <details class="card"><summary>Rules &amp; AI</summary>
@@ -64,11 +70,11 @@ details.card{font-size:13px;color:#c3c2c1}summary{cursor:pointer;font-weight:700
 <p><b>Collisions</b> — If opposing moving pieces are on the same square in a round, or two non-jumping pieces cross over each other, they collide and movement stops. A piece that reaches its destination waits there while the other completes its move. Knights and castling pieces jump directly to their destinations without crossing the squares between. If both pieces could capture in their chosen direction, both die, including when they cross. If only one could (a pawn can’t capture when moving straight ahead), the other dies and the capturer stays on the collision square. If neither could capture, both stay on their previous squares.</p>
 <p>With no collision, each piece reaches its destination and captures whatever is still there; a piece that moved away has escaped.</p>
 <p>When castling, the king and rook both land instantly and can collide on their landing squares; the king is considered before the rook. En passant works if the enemy pawn completed a double-step last turn and is still there. Draw after 50 turns with no capture or pawn move, or if only kings remain.</p>
-<p>The AI looks <i>depth</i> turns ahead, scoring each of its moves against the opponent’s likely replies (60% worst case, 40% average). It then picks randomly among its top 1 (High), 5 (Medium) or 100 (Easy) moves.</p>
+<p>The AI uses its <i>foresight</i> to look ahead, scoring each of its moves against the opponent’s likely replies (60% worst case, 40% average). It then picks randomly among its top 1 (High), 5 (Medium) or 100 (Low) moves.</p>
 </details>
 </aside></main>
 <script>
-const $=i=>document.getElementById(i),isW=p=>p>='A'&&p<='Z',PV={P:100,N:320,B:330,R:500,Q:900,K:20000},GL={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'},KK={high:1,medium:5,easy:100},VS='\uFE0E';
+const $=i=>document.getElementById(i),isW=p=>p>='A'&&p<='Z',PV={P:100,N:320,B:330,R:500,Q:900,K:20000},GL={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'},KK={high:1,medium:5,low:100},VS='\uFE0E';
 const DN=[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]],DK=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
 const sq=i=>'abcdefgh'[i&7]+(8-(i>>3));let G={};
 function gen0(b,w){const m=[];let s=0;
@@ -155,7 +161,7 @@ function reveal(tk){if(tk!==G.token)return;
  G.noProg=I.d.length||pm?0:G.noProg+1;
  G.board=nb;G.last=[mw,mb];G.hist.push({board:nb,last:[mw,mb]});G.plan={};G.locked={};G.prog={};G.sel=null;G.targets=[];G.pend=false;
  const wk=nb.includes('K'),bk=nb.includes('k');
- if(!wk||!bk)G.over=!wk&&!bk?'Draw — both kings were captured':wk?'White wins — Black’s king was captured':'Black wins — White’s king was captured';
+ if(!wk||!bk){G.winner=wk?'w':bk?'b':null;G.over=!wk&&!bk?'Draw — both kings were captured':wk?'White wins — Black’s king was captured':'Black wins — White’s king was captured'}
  else if(nb.slice(0,64).every(p=>p==='.'||p==='K'||p==='k'))G.over='Draw — only kings remain';
  else if(G.noProg>=50)G.over='Draw — 50 turns without a capture or pawn move';
  G.turn++;G.busy=false;render();if(G.over)return;
@@ -167,24 +173,25 @@ function onSq(s){const side=planSide();if(!side||G.over||G.view!=null)return;con
 function lock(){const s=planSide();if(!s||G.plan[s]==null||G.view!=null)return;G.locked[s]=true;G.sel=null;G.targets=[];render();checkReady()}
 function arr(m,col){if(m<0)return'';const xy=s=>{const r=s>>3,c=s&7;return G.flip?[7-c+.5,7-r+.5]:[c+.5,r+.5]},[x1,y1]=xy(m>>6),[x2,y2]=xy(m&63),dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L,px=-uy,py=ux,bx=x2-ux*.32,by=y2-uy*.32;
  return`<line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" stroke="${col}" stroke-width=".17" stroke-linecap="round"/><polygon fill="${col}" points="${x2},${y2} ${bx+px*.21},${by+py*.21} ${bx-px*.21},${by-py*.21}"/>`}
-const nm=s=>G.types[s]==='human'?'Human':'AI · '+{high:'High',medium:'Medium',easy:'Easy'}[G.types[s]]+' · depth '+G.depth[s];
+const nm=s=>G.types[s]==='human'?'Human':'AI · '+{high:'High',medium:'Medium',low:'Low'}[G.types[s]]+' · foresight '+G.depth[s];
 function note(){const ps=planSide(),st=s=>G.locked[s]?(G.types[s]==='human'&&G.plan[s]>=0&&G.types.w!==G.types.b?`<b>${fmt(G.board,G.plan[s])}</b> <span class="ok">✔ locked</span>`:'<i class="ok">✔ locked in</i>'):G.types[s]!=='human'?`<i>${G.pend?'thinking… '+(G.prog[s]||''):'next turn…'}</i>`:ps!==s?'<i>waiting…</i>':G.plan[s]==null?'<i>pick a move on the board</i>':`<b>${fmt(G.board,G.plan[s])}</b>`;
  $('np').innerHTML=`<div class="paper"><div class="t">✎ Turn ${G.turn} — notepad</div><div class="ln"><span class="sw w"></span>White: ${st('w')}</div><div class="ln"><span class="sw b"></span>Black: ${st('b')}</div></div>`
- +(G.view!=null?`<div class="end">Viewing ${G.view?'the position after turn '+G.view:'the starting position'} — press Next ▶ to return</div>`:G.over?`<div class="end">${G.over}</div>`:'')}
+ +(G.view!=null?`<div class="end">Viewing ${G.view?'the position after turn '+G.view:'the starting position'} — press Next ▶ to return</div>`:G.over?`<div class="end">${G.over}</div>`:ps&&G.types.w==='human'&&G.types.b==='human'&&G.locked[ps==='w'?'b':'w']?`<div class="hint">Pass the device to ${ps==='w'?'White':'Black'}.</div>`:'')}
+function resultLabel(){if(!G.winner)return'🤝 Draw 🤝';const humans=['w','b'].filter(s=>G.types[s]==='human');if(humans.length===1&&humans[0]!==G.winner)return'🥶 Defeat 🥲';return humans.length?'🎉 Victory! 🎉':`🎉 ${G.winner==='w'?'White':'Black'} wins! 🎉`}
 function render(){const fl=G.flip,ps=planSide(),hl=new Set(),V=G.view!=null?G.hist[G.view]:null,B=V?V.board:G.board,LS=V?V.last:G.last;(LS||[]).forEach(m=>{if(m>=0){hl.add(m>>6);hl.add(m&63)}});if(G.sel!=null&&!V)hl.add(G.sel);const HP=['w','b'].find(s=>G.types[s]==='human'&&G.locked[s]&&G.plan[s]>=0&&G.types[s==='w'?'b':'w']!=='human');let h='';
  for(let i=0;i<64;i++){const v=fl?63-i:i,r=v>>3,c=v&7,p=B[v],tg=G.sel!=null&&G.targets.includes(v);
   h+=`<div class="sq ${(r+c)%2?'d':'l'}${hl.has(v)?' hl':''}${tg?' tg'+(p!=='.'?' cap':''):''}" data-s="${v}">`+((i&7)===0?`<i class="co r">${8-r}</i>`:'')+((i>>3)===7?`<i class="co f">${'abcdefgh'[c]}</i>`:'')+(p!=='.'?`<span class="pc ${isW(p)?'w':'b'}">${GL[p.toUpperCase()]}${VS}</span>`:'')+'</div>'}
  let ar='';if(V)ar=LS?arr(LS[0],'#f59e0b')+arr(LS[1],'#3b82f6'):'';else if(ps&&G.plan[ps]!=null)ar=arr(G.plan[ps],'#16a34a');else if(HP!=null)ar=arr(G.plan[HP],'#16a34a');else if(G.sel==null&&G.last)ar=arr(G.last[0],'#f59e0b')+arr(G.last[1],'#3b82f6');
- $('board').innerHTML=h+`<svg class="ov" viewBox="0 0 8 8"><g opacity=".85">${ar}</g></svg>`;
+ $('board').innerHTML=h+`<svg class="ov" viewBox="0 0 8 8"><g opacity=".85">${ar}</g></svg>`+(G.over?`<div class="result" role="status"><strong>${resultLabel()}</strong><span>${G.over}</span></div>`:'');
  const pb=s=>`<span class="chip ${s}"></span>${s==='w'?'White':'Black'} <span class="mut">${nm(s)}</span>`;
  $('ptop').innerHTML=pb(fl?'w':'b');$('pbot').innerHTML=pb(fl?'b':'w');note();nav();
  const lg=$('log');lg.innerHTML=G.log.map(e=>`<div class="lr"><span class="n">${e.n}.</span><span>${e.w}</span><span>${e.b}</span>${e.nt?`<span class="nt">${e.nt}</span>`:''}</div>`).join('');lg.scrollTop=lg.scrollHeight}
-function newGame(){clearTimeout(G.timer);const t=x=>$('t'+x).value,d=x=>Math.max(1,Math.min(4,+$('d'+x).value||2));
- const b0=('rnbqkbnrpppppppp'+'.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').concat([1,1,1,1,-1,-1]);G={token:(G.token||0)+1,board:b0.slice(),hist:[{board:b0.slice(),last:null}],view:null,turn:1,plan:{},locked:{},prog:{},types:{w:t('w'),b:t('b')},depth:{w:d('w'),b:d('b')},log:[],last:null,sel:null,targets:[],over:'',noProg:0,paused:false};
+function newGame(){clearTimeout(G.timer);const t=x=>$('t'+x).value==='human'?'human':$('s'+x).value,d=x=>Math.max(1,Math.min(4,+$('d'+x).value||2));
+ const b0=('rnbqkbnrpppppppp'+'.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').concat([1,1,1,1,-1,-1]);G={token:(G.token||0)+1,board:b0.slice(),hist:[{board:b0.slice(),last:null}],view:null,turn:1,plan:{},locked:{},prog:{},types:{w:t('w'),b:t('b')},depth:{w:d('w'),b:d('b')},log:[],last:null,sel:null,targets:[],over:'',winner:null,noProg:0,paused:false};
  G.flip=G.types.w!=='human'&&G.types.b==='human';
  $('pause').hidden=G.types.w==='human'||G.types.b==='human';$('pause').textContent='Pause';startTurn()}
-const OP='<option value="human">Human</option><option value="high">AI · High</option><option value="medium">AI · Medium</option><option value="easy">AI · Easy</option>';
-$('tw').innerHTML=OP;$('tb').innerHTML=OP;$('tw').value='human';$('tb').value='medium';
+const OP='<option value="human">Human</option><option value="ai">AI</option>';
+for(const s of['w','b']){$('t'+s).innerHTML=OP;$('t'+s).value=s==='w'?'human':'ai';$('t'+s).onchange=()=>{$('ai'+s).hidden=$('t'+s).value!=='ai'};$('t'+s).onchange()}
 $('board').onclick=e=>{const el=e.target.closest('.sq');if(el)onSq(+el.dataset.s)};
 $('new').onclick=newGame;
 const aiAi=()=>G.types.w!=='human'&&G.types.b!=='human';
