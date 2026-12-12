@@ -55,6 +55,29 @@ test('sliders crossing between adjacent squares destroy each other',()=>{
  const [n,i]=run(b,move('d4','e4'),move('e4','d4'));
  assert.equal(n[at('d4')],'.');assert.equal(n[at('e4')],'.');assert.equal(i.d.length,2);
 });
+test('either king survives a mutual attack with a non-king piece',()=>{
+ for(const [pieces,white,black,king,captured] of [
+  [{e2:'K',d3:'b',h8:'k'},move('e2','d3'),move('d3','e2'),'K','b'],
+  [{h1:'K',d6:'B',e7:'k'},move('d6','e7'),move('e7','d6'),'k','B']
+ ]){
+  const b=board(pieces);
+  assert.ok(gen(b,true,1).includes(white));assert.ok(gen(b,false,1).includes(black));
+  const [n,i]=run(b,white,black);
+  assert.equal(n[i.s],king);assert.deepEqual([...i.d],[captured]);
+ }
+});
+test('two kings in a mutual collision are both captured',()=>{
+ const b=board({d4:'K',e4:'k'});
+ const [n,i]=run(b,move('d4','e4'),move('e4','d4'));
+ assert.equal(n.includes('K'),false);assert.equal(n.includes('k'),false);
+ assert.deepEqual([...i.d].sort(),['K','k']);
+});
+test('a king that survives a crossing collision loses castling rights',()=>{
+ const b=board({a1:'K',e7:'R',e8:'k',h8:'r'});
+ assert.equal(has(b,true,'e7','e8'),true);assert.equal(has(b,false,'e8','e7'),true);
+ const [n]=run(b,move('e7','e8'),move('e8','e7'));
+ assert.equal(n[at('e8')],'k');assert.equal(n[66],0);assert.equal(n[67],0);
+});
 test('a capturing piece defeats a straight-moving pawn at an intermediate square',()=>{
  const b=board({a1:'K',h8:'k',e2:'P',f3:'r'});
  const [n,i]=run(b,move('e2','e4'),move('f3','e3'));
@@ -96,8 +119,8 @@ test('a castling rook participates in collisions at its landing square',()=>{
 test('a castling king participates in collisions at its landing square',()=>{
  const b=board({e1:'K',h1:'R',a8:'k',h3:'n'});
  const [n,i]=run(b,move('e1','g1'),move('h3','g1'));
- assert.equal(n[at('g1')],'.');assert.equal(n[at('f1')],'R');
- assert.deepEqual([...i.d].sort(),['K','n']);
+ assert.equal(n[at('g1')],'K');assert.equal(n[at('f1')],'R');
+ assert.deepEqual([...i.d],['n']);
 });
 test('only completed double pawn moves permit en passant',()=>{
  const b=board({a1:'K',h8:'k',e2:'P',d4:'p'});
@@ -134,6 +157,79 @@ test('ordinary moves capture stationary pieces and moved pieces escape',()=>{
  [n]=run(b,move('b2','b6'),move('b6','c6'));
  assert.equal(n[at('b6')],'R');assert.equal(n[at('c6')],'r');
 });
+test('sliders may plan past one movable enemy, but stop and capture if it stays',()=>{
+ const b=board({e1:'K',h8:'k',a1:'R',a4:'p',b3:'B'});
+ assert.equal(has(b,true,'a1','a6'),true);
+ assert.ok(topN(b,true,100).includes(move('a1','a6')));
+ let [n]=run(b,move('a1','a6'),move('a4','b3'));
+ assert.equal(n[at('a6')],'R');assert.equal(n[at('b3')],'p');
+ [n]=run(b,move('a1','a6'),move('h8','g8'));
+ assert.equal(n[at('a4')],'R');assert.equal(n[at('a6')],'.');
+ [n]=run(b,move('a1','a6'),move('a4','a3'));
+ assert.equal(n[at('a3')],'R');assert.equal(n[at('a6')],'.');
+});
+test('conditional paths cannot require two enemy blockers or a pinned blocker to move',()=>{
+ const two=board({e1:'K',h8:'k',a1:'R',a4:'p',a5:'p'});
+ assert.equal(has(two,true,'a1','a6'),false);
+ const pinned=board({a1:'K',e1:'R',b4:'B',e7:'n',e8:'k'});
+ assert.equal(has(pinned,true,'b4','f8'),false);
+});
+test('a forward pawn stops without capturing if its conditional path stays blocked',()=>{
+ const b=board({a1:'K',h8:'k',e2:'P',e3:'b'});
+ assert.equal(has(b,true,'e2','e4'),true);
+ let [n]=run(b,move('e2','e4'),move('e3','f4'));
+ assert.equal(n[at('e4')],'P');
+ [n]=run(b,move('e2','e4'),move('h8','g8'));
+ assert.equal(n[at('e2')],'P');assert.equal(n[at('e3')],'b');
+});
+test('a blocked pawn can still be captured at its starting square in the same round',()=>{
+ const b=board({a1:'K',h8:'k',e2:'P',e3:'b',g3:'n'});
+ assert.equal(has(b,true,'e2','e3'),true);
+ const [n,i]=run(b,move('e2','e3'),move('g3','e2'));
+ assert.equal(n[at('e2')],'n');assert.deepEqual([...i.d],['P']);
+});
+test('reinforcement recaptures an attacker and otherwise leaves both friendly pieces in place',()=>{
+ const b=board({h1:'K',h8:'k',d1:'R',d4:'N',a4:'r'});
+ assert.equal(has(b,true,'d1','d4'),true);
+ assert.ok(topN(b,true,100).includes(move('d1','d4')));
+ let [n,i]=run(b,move('d1','d4'),move('a4','d4'));
+ assert.equal(n[at('d4')],'R');assert.equal(n[at('d1')],'.');
+ assert.deepEqual([...i.d].sort(),['N','r']);assert.equal(i.support,at('d4'));
+ [n]=run(b,move('d1','d4'),move('a4','a5'));
+ assert.equal(n[at('d1')],'R');assert.equal(n[at('d4')],'N');
+});
+test('a same-type supporter may recapture a blocker that attacks the defended piece',()=>{
+ const b=board({h1:'K',h8:'k',d1:'R',d4:'R',d3:'r'});
+ assert.equal(has(b,true,'d1','d4'),true);
+ const [n,i]=run(b,move('d1','d4'),move('d3','d4'));
+ assert.equal(n[at('d1')],'.');assert.equal(n[at('d4')],'R');
+ assert.deepEqual([...i.d].sort(),['R','r']);assert.equal(i.support,at('d4'));
+});
+test('en passant cannot be recaptured by reinforcing the pawn',()=>{
+ const b=board({h1:'K',h8:'k',e1:'R',e4:'P',d4:'p'});b[69]=at('e3');
+ assert.equal(has(b,true,'e1','e4'),true);
+ const [n]=run(b,move('e1','e4'),move('d4','e3'));
+ assert.equal(n[at('e1')],'R');assert.equal(n[at('e4')],'.');assert.equal(n[at('e3')],'p');
+});
+test('a pinned piece cannot reinforce if recapturing would expose its king',()=>{
+ const b=board({e1:'K',e2:'R',f2:'B',e8:'r',h8:'k'});
+ assert.equal(has(b,true,'e2','f2'),false);
+});
+test('a reinforcing king recaptures only when the landing square is safe',()=>{
+ const b=board({g1:'K',f1:'R',f8:'r',a8:'k'});
+ assert.equal(has(b,true,'g1','f1'),true);
+ let [n]=run(b,move('g1','f1'),move('f8','f1'));
+ assert.equal(n[at('f1')],'K');assert.equal(n[at('g1')],'.');
+ b[at('c4')]='b';
+ [n]=run(b,move('g1','f1'),move('f8','f1'));
+ assert.equal(n[at('g1')],'K');assert.equal(n[at('f1')],'r');
+});
+test('recapturing with a different rook cannot restore castling rights',()=>{
+ const b=board({e1:'K',h1:'R',h4:'R',a8:'k',f2:'n'});
+ assert.equal(has(b,true,'h4','h1'),true);
+ const [n]=run(b,move('h4','h1'),move('f2','h1'));
+ assert.equal(n[at('h1')],'R');assert.equal(n[64],0);
+});
 test('piece-square evaluation favors an active rook for either color',()=>{
  const advanced=board({e1:'K',h8:'k',a7:'R'}),home=board({e1:'K',h8:'k',a2:'R'});
  assert.ok(ev(advanced,true)>ev(home,true));
@@ -141,9 +237,9 @@ test('piece-square evaluation favors an active rook for either color',()=>{
  assert.ok(Math.abs(ev(advanced,true)-ev(mirror(advanced),false))<1e-9);
  assert.ok(Math.abs(ev(home,true)-ev(mirror(home),false))<1e-9);
 });
-test('evaluation favors greater legal mobility when other positional factors match',()=>{
+test('evaluation favors greater ordinary mobility when other positional factors match',()=>{
  const blocked=board({e1:'K',e8:'k',b1:'N',c3:'P'}),free=board({e1:'K',e8:'k',g1:'N',c3:'P'});
- assert.ok(gen(free,true,1).length>gen(blocked,true,1).length);
+ assert.ok(mobility(free,true,at('e1'),false)>mobility(blocked,true,at('e1'),false));
  assert.ok(ev(free,true)>ev(blocked,true));
 });
 test('king safety rewards pawn shelter and penalizes attacks',()=>{
@@ -190,12 +286,12 @@ test('search cache preserves scores across positions, sides and foresight',()=>{
 });
 
 function gameUI(){
- const elements={};
- const document={getElementById(id){return elements[id]||(elements[id]={innerHTML:'',value:['dw','db'].includes(id)?'2':['sw','sb'].includes(id)?'medium':'',hidden:false})},addEventListener(){}};
+ const elements={},handlers={};
+ const document={getElementById(id){return elements[id]||(elements[id]={innerHTML:'',value:['dw','db'].includes(id)?'2':['sw','sb'].includes(id)?'medium':'',hidden:false})},addEventListener(type,handler){handlers[type]=handler}};
  const context=vm.createContext({document,setTimeout:()=>1,clearTimeout(){}});
  vm.runInContext(html.split('<script>')[1].split('</script>')[0],context);
  for(const id of ['dw','db','sw','sb'])document.getElementById(id);
- return {elements,context,run:code=>vm.runInContext(code,context)};
+ return {elements,handlers,context,run:code=>vm.runInContext(code,context)};
 }
 test('AI settings appear only for AI and apply skill and foresight on a new game',()=>{
  const {elements:e,run}=gameUI();
@@ -217,7 +313,27 @@ test('two-human handoff shows the original board without revealing the locked mo
  assert.doesNotMatch(e.np.innerHTML,/e2|e4/);
  assert.equal(run('planSide()'),'b');
 });
-test('victory and defeat overlays follow the human side, persist through history and clear on a new game',()=>{
+test('friendly-piece menu selects or reinforces and selections can be dismissed',()=>{
+ const {elements:e,handlers,context,run}=gameUI();
+ e.tb.value='human';e.tb.onchange();run('newGame()');
+ context.testBoard=board({h1:'K',h8:'k',d1:'R',d4:'N',a4:'r'});
+ run('G.board=testBoard.slice();render()');
+ run(`onSq(${at('d1')});onSq(${at('d4')})`);
+ assert.match(e.board.innerHTML,/data-choice="select"/);assert.match(e.board.innerHTML,/data-choice="support">/);
+ run("choosePiece('select')");assert.equal(run('G.sel'),at('d4'));
+ run(`onSq(${at('h1')})`);assert.equal(run('G.sel'),at('h1'));
+ assert.doesNotMatch(e.board.innerHTML,/data-choice=/);
+ run(`onSq(${at('d4')})`);assert.equal(run('G.sel'),at('d4'));
+ run(`onSq(${at('d4')})`);assert.equal(run('G.sel'),null);
+ run(`onSq(${at('d1')});onSq(${at('a2')})`);assert.equal(run('G.sel'),null);
+ run(`onSq(${at('d1')})`);handlers.keydown({key:'Escape',target:{}});assert.equal(run('G.sel'),null);
+ run(`onSq(${at('d1')})`);handlers.click({composedPath:()=>[e.board]});assert.equal(run('G.sel'),at('d1'));
+ handlers.click({composedPath:()=>[]});assert.equal(run('G.sel'),null);
+ run(`onSq(${at('d1')});onSq(${at('d4')});choosePiece('support')`);
+ assert.equal(run('G.plan.w'),move('d1','d4'));assert.equal(run('G.locked.w'),true);
+ assert.match(e.np.innerHTML,/Pass the device to Black/);assert.doesNotMatch(e.np.innerHTML,/supports/);
+});
+test('victory and defeat overlays hide during history and return on the live position',()=>{
  for(const [pieces,white,black,types,label] of [
   [{a1:'K',b2:'R',b8:'k'},move('b2','b8'),-1,{w:'human',b:'medium'},'🎉 Victory! 🎉'],
   [{b1:'K',b7:'r',h8:'k'},-1,move('b7','b1'),{w:'human',b:'medium'},'🥶 Defeat 🥲'],
@@ -228,7 +344,8 @@ test('victory and defeat overlays follow the human side, persist through history
   context.testBoard=board(pieces);context.testTypes=types;
   run(`G.board=testBoard.slice();G.types=testTypes;G.plan={w:${white},b:${black}};reveal(G.token)`);
   assert.ok(e.board.innerHTML.includes(label));
-  e.prev.onclick();assert.ok(e.board.innerHTML.includes(label));
+  e.prev.onclick();assert.doesNotMatch(e.board.innerHTML,/class="result"/);
+  e.next.onclick();assert.ok(e.board.innerHTML.includes(label));
   run('newGame()');assert.doesNotMatch(e.board.innerHTML,/class="result"/);
  }
 });
