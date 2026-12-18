@@ -1,11 +1,17 @@
 {
   "version": "0.1.1",
   "url": "https://kailaidescope.github.io",
-  "node": "https://kailaidescope.github.io/human.json",
   "vouches": [
     {
       "url": "https://jard.ing",
-      "node": "https://jard.ing/human.json",
+      "vouched_at": "2026-12-18"
+    },
+    {
+      "url": "https://wikipedia.org",
+      "vouched_at": "2026-12-18"
+    },
+    {
+      "url": "https://internetarchive.org",
       "vouched_at": "2026-12-18"
     }
   ]
