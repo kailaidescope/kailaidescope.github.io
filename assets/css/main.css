@@ -11,6 +11,7 @@
 	--light2: #faf865;
 	--olive: #423E37;
 	--neutral: #8349e9;
+	--panel-edge-width: max(1px, round(down, 0.6vmax, 1px));
 
 	--large: min(4.2vmax,400%);
 	--medium: min(2.5vmax,220%);
@@ -54,17 +55,48 @@ body {
 	z-index: -1; /* Place it behind the content */
 }
 
+.panel-frame {
+	position: relative;
+	width: min(100%, 850px);
+}
+
 .panel {
 	display: flex;
 	flex-direction: column;
 	border-color: var(--darkyellow);
 	border-style: solid;
-	border-width: 0 0.6vmax;
-	width: min(100%, 1000px);
+	border-width: 0 var(--panel-edge-width);
+	width: 100%;
 	gap: 5%;
 	padding: 7% 10%;
 	background-color: var(--neutral);
 	overflow-y: scroll;
+}
+
+.panel-tassel {
+	position: absolute;
+	width: calc(10 * var(--panel-edge-width));
+	height: auto;
+	pointer-events: none;
+}
+
+.panel-tassel-top {
+	top: 0;
+}
+
+.panel-tassel-bottom {
+	bottom: 0;
+	translate: 0 100%;
+}
+
+.panel-tassel-left {
+	left: 0;
+	transform: translateX(-45%);
+}
+
+.panel-tassel-right {
+	right: 0;
+	transform: translateX(45%);
 }
 
 .header {
