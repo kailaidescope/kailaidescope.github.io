@@ -24,7 +24,16 @@
             <h3>About me:</h3>
             <p>Hi! I’m @kailaidescope, otherwise known as Kai. I’m interested in computer science, software development, video game development, anthropology, and music. I’m currently learning to use fine-tuned LLM models. I’m always happy to collaborate on art or software projects. You can reach me at <a id="pink" href="mailto:kdturanski@gmail.com">kdturanski@gmail.com</a><p>
         </div>
-        
+        <div id="buttons">
+            <div id="buttons-array">
+                <a id="copy-button" title="Copy button" style="cursor: pointer;">
+                    <img src="./assets/images/kaituranski_button.png">
+                </a>
+                <a href="https://jard.ing/"><img src="https://jard.ing/_includes/assets/jarding_button.png"></a>
+                <a href="https://kagi.com/smallweb/"><img src="https://camo.githubusercontent.com/5c93992f31de9bc17ad578540707357da5669a5fd21224f009d90e39c17908ce/68747470733a2f2f6b616769666565646261636b2e6f72672f6173736574732f66696c65732f323032352d31312d32372f313736343235303939332d3633343435302d38387833312d322e706e67"></a>
+            </div>
+        </div>
+
         <div class="divider"></div>
 
         <div class="super-projects">
@@ -96,6 +105,23 @@
     <img class="panel-tassel panel-tassel-bottom panel-tassel-left" src="assets/images/tassel.svg" alt="">
     <img class="panel-tassel panel-tassel-bottom panel-tassel-right" src="assets/images/tassel.svg" alt="">
     </div>
+    <div id="copy-banner" role="status" aria-live="polite">Copied button HTML!</div>
+    <script>
+        const copyButton = document.getElementById('copy-button');
+        const copyBanner = document.getElementById('copy-banner');
+        const buttonHtml = '<a href="https://kaituranski.com/"><img src="https://kaituranski.com/assets/images/kaituranski_button.png"></a>';
+        let hideBannerTimeout;
+
+        copyButton.addEventListener('click', () => {
+            navigator.clipboard.writeText(buttonHtml).then(() => {
+                copyBanner.classList.add('show');
+                clearTimeout(hideBannerTimeout);
+                hideBannerTimeout = setTimeout(() => {
+                    copyBanner.classList.remove('show');
+                }, 3000);
+            });
+        });
+    </script>
 </body>
 
 </html>

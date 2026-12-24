@@ -4,7 +4,7 @@
 	--darker: #070807;
 	--pink: #EC4899;
 	--pink-rgb: 236, 72, 153;
-	--purple: #885CF6;
+	--purple: #885cf6;
 	--lightyellow: #fbf7e4;
 	--yellow: #edc447;
 	--darkyellow: #fdb714;
@@ -172,6 +172,34 @@ body {
 	background-color: var(--darkyellow);
 }
 
+#buttons {
+	display: flex;
+	width: 100%;
+	justify-content: center;
+	align-items: center;
+
+	#buttons-array {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		justify-content: center;
+		align-items: center;
+		width: 100%;
+		margin: 0% 0% 4% 0%;
+		gap: 5%;
+
+		a {
+			width: fit-content;
+			image-rendering: pixelated;
+
+			img {
+				width: 7em;
+				height: auto;
+			}
+		}
+	}
+}
+
 .super-projects{
 	display: flex;
 	flex-direction: column;
@@ -244,4 +272,25 @@ body {
 
 #pink {
 	color: var(--light2);
+}
+
+#copy-banner {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%) translateY(0.5rem);
+    padding: 0.5rem 1rem;
+    background: var(--dark);
+    border: 0.1vmax solid var(--yellow);
+    color: var(--yellow);
+    font-size: var(--small);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 1000;
+}
+
+#copy-banner.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
 }
